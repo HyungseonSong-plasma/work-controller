@@ -27,5 +27,5 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Execute disposable C-grade Work Unit
+      - name: Execute disposable Work Unit
         run: python3 -m app.cli executor-live-ci

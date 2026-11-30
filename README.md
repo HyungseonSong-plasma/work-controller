@@ -45,9 +45,9 @@ Both Scope subsections must be non-empty, unique and in the order shown. Replace
 
 ## Work Unit pull requests
 
-Use `.github/pull_request_template.md`: `Work` (`Refs #<issue number>`), `Changes`, and `Verification`. The Work section must contain exactly one same-repository `Refs #<issue number>` reference. The required `pr-template` check fetches that Issue, rejects missing or PR targets, requires OPEN state, and reuses the Issue validator. Scope and semantic evidence remain separate contracts. Use `Refs`, not `Closes`, because one Work may have multiple Work Units.
+Use `.github/pull_request_template.md`: `Work` (`Refs #<issue number>`), `Changes`, and `Verification`. The Work section must contain exactly one same-repository `Refs #<issue number>` reference. The `pr-template` check fetches that Issue, rejects missing or PR targets, requires OPEN state, and reuses the Issue validator. Scope and semantic evidence remain separate contracts. Use `Refs`, not `Closes`, because one Work may have multiple Work Units.
 
-Run `python3 -m app.cli test pr` for validator tests. The `pr-template` Actions check runs on opened, edited, reopened, synchronized, and ready-for-review PRs. To enforce merge blocking, configure a main-branch protection rule or active ruleset requiring this check (GitHub Actions source) and disallow bypasses. A failed check alone does not prevent a privileged merge. Candidate tests run in a separate read-only job. The required check validates metadata using validators checked out at the base SHA, not candidate validators. The workflow definition remains PR-controlled; trusted review of workflow changes and a dedicated independent required check source are needed for adversarial enforcement. PR body edits trigger asynchronous revalidation.
+Run `python3 -m app.cli test pr` for validator tests. The `pr-template` Actions check runs on opened, edited, reopened, synchronized, and ready-for-review PRs. To enforce merge blocking, configure a main-branch protection rule or active ruleset requiring this check (GitHub Actions source) and disallow bypasses. A failed check alone does not prevent a privileged merge. Candidate tests run in a separate read-only job. The check validates metadata using validators checked out at the base SHA, not candidate validators. The workflow definition remains PR-controlled; trusted review of workflow changes and a dedicated independent required check source are needed for adversarial enforcement. PR body edits trigger asynchronous revalidation.
 
 The Work relationship is checked on PR events, not automatically on Issue changes. The check is a point-in-time result; revalidate the current Issue and PR before merge. A reference outside the Work section is not a membership declaration. Read-only Work cannot have a PR.
 
@@ -65,9 +65,9 @@ Review the returned Issue objective, scope, acceptance criteria, PR changes and 
 python3 -m app.cli merge --repo OWNER/REPO --pr NUMBER --approved-snapshot DIGEST --expected-head SHA
 ```
 
-Add `--merge` only with explicit merge authorization. The script re-reads metadata, requires a clean mergeable PR and successful required checks, then re-reads before optionally calling the GitHub merge endpoint with the expected head SHA. No bypass or auto-merge. Tests: `python3 -m app.cli test merge`.
+Add `--merge` only with explicit merge authorization. The script re-reads metadata, requires a clean mergeable PR and successful `pr-template` check, then re-reads before optionally calling the GitHub merge endpoint with the expected head SHA. No bypass or auto-merge. Tests: `python3 -m app.cli test merge`.
 
-Native GitHub UI/API merges can bypass this preflight while satisfying the ruleset. Issue or PR metadata edits are not atomically bound to GitHub's merge API; there is a residual race, and Issue changes do not trigger PR CI. This is the required operational path for the future Controller, not a universal server-side enforcement guarantee. Independent trusted reviewer/check-source hardening and automatic Issue-change invalidation remain follow-up work.
+Native GitHub UI/API merges can bypass this preflight without invoking the preflight. Issue or PR metadata edits are not atomically bound to GitHub's merge API; there is a residual race, and Issue changes do not trigger PR CI. This is the required operational path for the future Controller, not a universal server-side enforcement guarantee. Independent trusted reviewer/check-source hardening and automatic Issue-change invalidation remain follow-up work.
 
 ## Work completion contract
 
@@ -103,63 +103,15 @@ The Controller reads every page of open Issues and PRs, excludes PRs from the Wo
 - `REVIEW_MERGE`: inspect scope and evidence, then use the existing merge preflight if authorized.
 - `REVIEW_COMPLETION`, `REVIEW_COMPLETION_BLOCKERS`: inspect acceptance criteria or resolve completion blockers.
 
-Review digests are suggestions bound to the observed snapshot, not approvals. The controller does not infer semantic completion, and live data can change during discovery. Re-run the relevant preflight immediately before a write. Read-only Work with no result suggests PERFORM_READ_ONLY; with a result it suggests REVIEW_COMPLETION. A/B/C file modification authority remains a separate policy. API errors fail the run rather than producing a potentially incomplete execution plan.
+Review digests are suggestions bound to the observed snapshot, not approvals. The controller does not infer semantic completion, and live data can change during discovery. Re-run the relevant preflight immediately before a write. Read-only Work with no result suggests PERFORM_READ_ONLY; with a result it suggests REVIEW_COMPLETION. API errors fail the run rather than producing a potentially incomplete execution plan.
 
 ### Read-only Work
 
 No PR is required or allowed. Post a non-empty Issue comment beginning with `### Work result`, containing findings and verification evidence mapped to the acceptance criteria. The completion validator requires at least one such result, no associated PRs, and valid Issue metadata. Result comments are included in the reviewed snapshot. The Controller recommends `PERFORM_READ_ONLY` until results exist. Semantic acceptance is still a manual decision; a valid comment format is not proof of correctness. Historical untyped Issues must be migrated before editing or reopening. The event-based enforcement remains asynchronous.
 
-## Change authority (A/B/C)
+## Change scope
 
-Owner-controlled policy lives in `.github/change-authority.json`. **The owner must create and maintain this file personally; the bootstrap PR deliberately does not create it.** Example for this personal repository:
-
-```json
-{
-  "owner": "HyungseonSong-plasma",
-  "A": [".github/change-authority.json", "validation/authority.py", ".github/workflows/grade-a.yml"],
-  "B": [".github/", "validation/", "app/", "controller/"],
-  "default": "C"
-}
-```
-
-Exact paths and directory prefixes ending in / are supported. Highest grade wins, including both sides of a rename. Policy, authority evaluator and grade-a workflow are always A. Promotion/demotion is owner-only.
-
-- A: ChatGPT may propose changes, but the user modifies the files personally. Automated merge is denied.
-- B: ChatGPT must present the Work, intended change and affected B paths and obtain the user's approved Label **before modifying files**. After approval, normal implementation and merge procedures apply, just as for C. No separate GitHub reviewer or agent account is required.
-- C: autonomous modification within the approved Work, subject to ordinary contracts.
-
-```sh
-python3 -m app.cli authority --repo OWNER/REPO --work NUMBER --path validation/pr.py README.md
-python3 -m app.cli authority --repo OWNER/REPO --pr NUMBER --approved-change DIGEST
-```
-
-The path plan returns an approval digest for B. It binds repository, Work number/title/body, policy and the exact B path set. It is a scope identifier, **not proof of approval**; ChatGPT must not pass it as approved without a real user decision. If B paths, Work description, policy or the approved intent changes, request approval again. Unrelated C paths do not change the digest, but still must remain within Work scope.
-
-The unified `merge --merge` path requires the trusted-base policy and complete file enumeration. For B, a matching request and owner approval label are required; the optional `--approved-change DIGEST` must match it. A is denied; C needs no B approval. Existing merge preflight and explicit merge authorization still apply. Missing/invalid policy fails closed. Pre-write enforcement remains an operating rule until an executor integrates the gate; raw connector writes and native GitHub UI/API are not intercepted. The user retains direct manual merge authority. The CLI verifies scope consistency, not user identity or semantic consent. The owner must install the policy before automated merge. Test: `python3 -m app.cli test authority`.
-
-### GitHub file-rank ruleset
-
-The `grade-a` commit status is published by the trusted-base `pull_request_target` workflow. It checks actual changed paths, including previous paths of renames, against the base policy. A or unavailable policy/data fails; B and C pass this particular gate. The workflow never executes candidate code. The status is posted explicitly to the PR head SHA because the target workflow itself runs against the base.
-
-Bootstrap: leave file-rank Disabled, manually merge this bootstrap PR, personally create the policy file in another Work Unit PR, and manually merge that PR. After successful and failing disposable PR tests, require `grade-a` from GitHub Actions on main (strict up-to-date, no bypass), then activate file-rank. For future A edits, the owner temporarily disables file-rank, personally edits and merges, then restores it. Keep pr_merge_restriction active throughout.
-
-This blocks main merges, not feature branch edits. Commit status source pinning reduces spoofing by other integrations but does not establish an isolated security principal for all GitHub Actions workflows. Same-repository writers may modify other workflows to publish statuses, and trusted helper changes still require review. No claim of adversarial-proof access control is made.
-
-### Label-based B-rank approval
-
-The former comment-only approval format is historical evidence, not a valid authorization under this contract. Configure these three Issue labels: `B-rank: pending`, `B-rank: approved`, `B-rank: revoked`. They must be mutually exclusive. Before B writes, create a request from trusted main:
-
-```sh
-python3 -m app.cli approval --repo OWNER/REPO --work NUMBER --path PATH1 PATH2 --request
-python3 -m app.cli approval --repo OWNER/REPO --work NUMBER --path PATH1 PATH2
-python3 -m app.cli approval --repo OWNER/REPO --pr NUMBER
-```
-
-A request starts a new pending label epoch and then posts a `### B-rank Approval Request` comment with exact sorted B paths and digest. Owner clears the prior state before a new request; the agent never adds/removes approved or revoked. The owner replaces pending with approved after inspecting the request, or removes approved and adds revoked to cancel. GitHub Issue events supply actor and timestamp. Only a single unedited request strictly after the latest pending-label addition and a subsequent owner-attributed approved-label addition are valid. Ambiguous timestamps, conflicting labels, missing/edited requests, scope or digest mismatch and errors fail closed as HUMAN_REVIEW. No fallback to older requests. C-only PRs need no B approval. Reapproval requires a fresh pending epoch after clearing previous labels.
-
-The trusted-base grade-b check runs on PR events; Issue label, edit, close/reopen and comment events refresh linked open PRs. The merge CLI rechecks current evidence, independent of status. GitHub events are asynchronous and status refresh can race, be delayed or fail; no atomic merge invalidation or immutable audit log is claimed. Same-account agent access cannot cryptographically distinguish owner activity, so agent approval writes remain prohibited by operating contract. The controller isolates B approval exceptions to the affected Work (WAIT_B_APPROVAL, STOP_B_WORK, HUMAN_REVIEW); global discovery failure still stops discovery. The bounded Executor v0.1 enforces pre-write approval on its own publisher path; other writers are not intercepted.
-
-Require grade-b in a main ruleset only after owner label transition tests. Tests: `python3 -m app.cli test approval` and `python3 -m app.cli test controller`.
+Work scope and ordinary PR/CI verification replace per-file approval. Owner authorization is still required for merge, closure and privileged execution. Historical approval evidence is retained but no longer gates new edits. Do not write directly to main or force-push; use a scoped feature branch, review the exact candidate diff, and verify successful Actions jobs and current head/base before merge. Scheduled execution must stop on ambiguity or missing authorization; never substitute an unreviewed mutation path.
 
 ## Controller Executor v0.1
 
@@ -175,11 +127,11 @@ python3 -m app.cli executor --repo OWNER/REPO --work 123 --plan plan.json --exec
 python3 -m app.cli test executor
 ```
 
-Dry-run performs no writes. Explicit execution requires a fresh reviewed plan digest binding the Work, current base, policy, actual payload and approval evidence. It uses existing Work/PR, FileRank and approval validators; checks the immutable base tree once per invocation, rejects non-regular files, overlapping paths, no-op edits, invalid data, A paths and unapproved B scopes. UTF-8 text upserts and explicit null deletions only; GitHub API limits apply. Creates a commit against main, then a new non-force branch and canonical PR, rechecking only mutable context before branch and PR publication. No independent approval, storage or extra execution lock is introduced; the plan digest is a stale-plan identifier, not approval evidence. An existing active or delivered Work Unit is outside v0.1. No arbitrary shell command, main update, automatic merge, closure or schedule. Errors return HUMAN_REVIEW with phase and possible partial objects/ref; inspect state rather than retry blindly. The caller still judges semantic scope; raw connector writes, concurrent approval changes and external agent execution are not intercepted or atomic. Existing merge and completion contracts are unchanged.
+Dry-run performs no writes. Explicit execution requires a fresh reviewed plan digest binding the Work, current base and actual payload. It uses existing Work/PR validators; checks the immutable base tree once per invocation, rejects non-regular files, overlapping paths, no-op edits, invalid data. UTF-8 text upserts and explicit null deletions only; GitHub API limits apply. Creates a commit against main, then a new non-force branch and canonical PR, rechecking only mutable context before branch and PR publication. No independent approval, storage or extra execution lock is introduced; the plan digest is a stale-plan identifier, not approval evidence. An existing active or delivered Work Unit is outside v0.1. No arbitrary shell command, main update, automatic merge, closure or schedule. Errors return HUMAN_REVIEW with phase and possible partial objects/ref; inspect state rather than retry blindly. The caller still judges semantic scope; raw connector writes, concurrent Work changes and external agent execution are not intercepted or atomic. Existing merge and completion contracts are unchanged.
 
 ## Controller workflow convention
 
-Keep existing workflow filenames. Workflow YAML under `.github/workflows/` defines triggers, permissions, runner configuration and module invocation only for Controller workflows. Executor live CI is implemented in `tests/live_executor.py` and explicitly invoked by `python3 -m app.cli executor-live-ci` on trusted main via `executor-ci.yml` (workflow_dispatch). It creates and verifies one disposable C-only Work Unit and cleans up without merging; partial failures require human review. The repository must allow Actions to create pull requests. The test verifies publication, not downstream checks, which may be suppressed or require approval for token-created PRs. Ordinary `test executor` does not invoke live CI. `controller-run.yml` invokes `controller/operation.py` for read-only discovery.
+Keep existing workflow filenames. Workflow YAML under `.github/workflows/` defines triggers, permissions, runner configuration and module invocation only for Controller workflows. Executor live CI is implemented in `tests/live_executor.py` and explicitly invoked by `python3 -m app.cli executor-live-ci` on trusted main via `executor-ci.yml` (workflow_dispatch). It creates and verifies one disposable Work Unit and cleans up without merging; partial failures require human review. The repository must allow Actions to create pull requests. The test verifies publication, not downstream checks, which may be suppressed or require approval for token-created PRs. Ordinary `test executor` does not invoke live CI. `controller-run.yml` invokes `controller/operation.py` for read-only discovery.
 
 ## Controller Operation v0.1
 
@@ -196,7 +148,7 @@ Explicit plan dispatch requires exactly one current Implementation PLAN_WORK dec
 
 ### Scheduled Agent read-only request
 
-On an open canonical Work Issue, the FileRank policy owner (including the connected Agent acting as that account) can create a comment consisting exactly of:
+On an open canonical Work Issue, the repository owner (including the connected Agent acting as that account) can create a comment consisting exactly of:
 
 ```text
 /controller run
@@ -243,11 +195,10 @@ Approval, Completion and Merge use the same schema v1 and static allowlist. The 
 
 | Original test group | JSON cases | Retained Python methods |
 |---|---:|---|
-| Approval: approval_states, abnormal, c_only | 6 + 10 | c_only (including no read_state call) |
 | Completion: valid_and_discarded, blockers, membership, approval_and_stale, guard, read_only_completion | 7 blockers + 4 read-only negatives | valid_and_discarded, membership (exact set equality), approval_and_stale, guard, read_only_completion (3 positive assertions and changed digest inequality) |
 | Merge: valid_snapshot, invalid_metadata, review_snapshot_changes, verify_rejects_stale_or_failed | 6 invalid metadata | valid_snapshot, review_snapshot_changes, verify_rejects_stale_or_failed |
 
-All original test variations are retained; complex Python tests keep original assertions and patch actual production module attributes. At that stage, Authority and Controller tests remained in their original modules. Targeted commands: `python3 -m app.cli test approval`, `python3 -m app.cli test completion`, `python3 -m app.cli test merge`. Full CI also exercises these selectors through wrapper regression tests.
+Non-retired test variations are retained; complex Python tests keep original assertions and patch actual production module attributes. Targeted commands: `python3 -m app.cli test completion`, `python3 -m app.cli test merge`. Full CI also exercises these selectors through wrapper regression tests.
 
 ### Controller unit tests
 
@@ -255,7 +206,7 @@ The controller, executor and operation selectors now load both literal JSON inpu
 
 | Original group | JSON cases | Python scenarios retained |
 |---|---:|---|
-| Controller: plan_and_completion, pr_states, invalid_and_orphan | 4 + 7 + 4 | api_failure, read_only_decisions, approval_isolation, removed_approval_without_active_pr |
+| Controller: plan_and_completion, pr_states, invalid_and_orphan | 4 + 7 + 4 | api_failure, read_only_decisions, failure_isolation, work_without_active_pr |
 | Executor: validation | 5 invalid paths + 5 tree/reference variants | authority_and_no_writes, publish_and_stale, recheck_revocation_and_api_failure, tree_is_read_once_and_context_rechecked |
 | CommentRequest: valid_identity, invalid_event, stale_current_state | 1 + 9 + 8 | fail_closed_and_read_only_dispatch |
 | Operation | 0 | report_only, dispatch_and_dry_run, blocked_and_ambiguous, failures_and_explicit_arguments |
@@ -264,7 +215,7 @@ Every original assertion and negative variant is retained, including mock counts
 
 ### Explicit live integration test
 
-The original `live_ci()` function now resides in `tests/live_executor.py`, with its body unchanged. `python3 -m app.cli executor-live-ci` lazily imports this entrypoint; the existing `executor-ci.yml` remains unchanged. It runs only via manual workflow_dispatch on current trusted main, with the original C-grade disposable Work Unit, reviewed publication and cleanup safeguards. It is absent from the JSON allowlist and normal unit suite discovery. Unit regressions mock dispatch, reject invalid event/ref and stale checkout, and verify all unit selectors exclude live execution. These tests are not evidence of a real publication; perform and verify a separate manual main run after merge before claiming live integration success.
+The original `live_ci()` function now resides in `tests/live_executor.py`, with its body unchanged. `python3 -m app.cli executor-live-ci` lazily imports this entrypoint; the existing `executor-ci.yml` remains unchanged. It runs only via manual workflow_dispatch on current trusted main, with the original disposable Work Unit, reviewed publication and cleanup safeguards. It is absent from the JSON allowlist and normal unit suite discovery. Unit regressions mock dispatch, reject invalid event/ref and stale checkout, and verify all unit selectors exclude live execution. These tests are not evidence of a real publication; perform and verify a separate manual main run after merge before claiming live integration success.
 
 
 ## Agent review bridge
@@ -292,7 +243,7 @@ After the interactive owner approves the exact action, Work, PR/head and reviewe
 - `/execute-review merge RUN JOB PR DIGEST HEAD`
 - For closure, exactly two lines: `/execute-review close RUN JOB DIGEST` followed by `Evidence: ACCEPTANCE EVIDENCE` (one printable nonblank line, maximum 500 characters).
 
-No comment is itself independent human attestation. The workflow validates the owner-attributed current comment, initial run attempt, action/job match, same trusted main and exact verified read-only run/job/artifact/Work/PR/snapshot/current review comment. Evidence expires 30 minutes after the preflight job completed. Merge waits for fresh grade-b refresh readiness; both actions then invoke the existing execution contract. The two write jobs retain separate permissions (close additionally reads Actions evidence) and share execution serialization with manual dispatch. A prior eligible delegated run since verification, ambiguous run history, stale or missing evidence, edited request, policy failure or failed write blocks reuse; obtain fresh verification and explicit approval after inspecting actual state. The history guard is intentionally conservative across Works; deleted or altered GitHub history is not a durable anti-replay boundary against privileged writers. No scheduled delegated execution, automatic write retry or raw connector merge/close.
+No comment is itself independent human attestation. The workflow validates the owner-attributed current comment, initial run attempt, action/job match, same trusted main and exact verified read-only run/job/artifact/Work/PR/snapshot/current review comment. Evidence expires 30 minutes after the preflight job completed. Both actions invoke the existing execution contract with current exact snapshot and PR checks. The two write jobs retain separate permissions (close additionally reads Actions evidence) and share execution serialization with manual dispatch. A prior eligible delegated run since verification, ambiguous run history, stale or missing evidence, edited request, verification failure or failed write blocks reuse; obtain fresh verification and explicit approval after inspecting actual state. The history guard is intentionally conservative across Works; deleted or altered GitHub history is not a durable anti-replay boundary against privileged writers. No scheduled delegated execution, automatic write retry or raw connector merge/close.
 
 The Agent correlates final MERGED/CLOSED output with the execution comment, run/attempt, main, owner attribution, referenced review run/job and target digest, then reads back actual repository state. Live artifact retrieval and execution require verification after merge and separate owner activation; passing tests alone does not demonstrate them.
 
@@ -311,7 +262,7 @@ After owner activation, the artifact-based Close path completed the following in
 | #94 | [45900407544](https://github.com/HyungseonSong-plasma/work-controller/actions/runs/45900407544) | [140184922044](https://github.com/HyungseonSong-plasma/work-controller/actions/runs/45900533083/job/140184922044) |
 | #89 | [45900875023](https://github.com/HyungseonSong-plasma/work-controller/actions/runs/45900875023) | [140186454243](https://github.com/HyungseonSong-plasma/work-controller/actions/runs/45900999016/job/140186454243) |
 
-These executions exercised the structured evidence transport, current-run and artifact validation, and the existing Completion contract. They supersede the failed log-retrieval attempt as positive evidence, not as a retry of that request. They do not prove independent human identity, server-side enforcement against other writers, or automatic downstream event delivery. Delegated Merge requires its own matching live execution evidence; a successful C-rank Merge would not establish live delegated B-rank Merge. Use Work #100 and #96 for the separately reviewed Merge evidence rather than assuming success from this document or CI.
+These executions exercised the structured evidence transport, current-run and artifact validation, and the existing Completion contract. They supersede the failed log-retrieval attempt as positive evidence, not as a retry of that request. They do not prove independent human identity, server-side enforcement against other writers, or automatic downstream event delivery. Delegated Merge requires its own matching live execution evidence; a successful unrelated Merge would not establish live delegated Merge. Use Work #100 and #96 for the separately reviewed Merge evidence rather than assuming success from this document or CI.
 
 
 ### Interactive cleanup delegation

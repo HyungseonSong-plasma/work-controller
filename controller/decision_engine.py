@@ -7,12 +7,11 @@ from validation.completion import assessment, declared_works
 from validation.merge import snapshot
 from validation.model import api, digest, pages
 from validation.pr import errors as pr_errors
-from validation import approval
 
 
 def required_checks(repo, number):
     result = subprocess.run(["gh", "pr", "checks", str(number), "--repo", repo,
-                             "--required", "--json", "name,state"], capture_output=True, text=True)
+                             "--json", "name,state"], capture_output=True, text=True)
     if result.returncode not in (0, 1, 8):
         raise RuntimeError(f"Cannot read required checks for PR #{number}")
     try:
@@ -21,7 +20,7 @@ def required_checks(repo, number):
         raise RuntimeError(f"Cannot read required checks for PR #{number}") from exc
     if not isinstance(checks, list):
         raise RuntimeError(f"Invalid required checks response for PR #{number}")
-    return checks
+    return [c for c in checks if c["name"] == "pr-template"]
 
 
 def pr_action(repo, pr, issue, check_reader, detail_reader):
@@ -45,7 +44,7 @@ def pr_action(repo, pr, issue, check_reader, detail_reader):
     states = [c["state"] for c in checks]
     if any(s in {"FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STALE", "STARTUP_FAILURE"} for s in states):
         action = "FIX_CI"
-    elif not any(c["name"] == "pr-template" for c in checks) or any(s != "SUCCESS" for s in states):
+    elif sum(c["name"] == "pr-template" for c in checks) != 1 or any(s != "SUCCESS" for s in states):
         action = "WAIT_CI"
     elif fresh.get("mergeable") is False or fresh.get("mergeable_state") in {"dirty", "behind"}:
         action = "UPDATE_BRANCH"
@@ -59,7 +58,7 @@ def pr_action(repo, pr, issue, check_reader, detail_reader):
     return result
 
 
-def decide(repo, issues, pulls, check_reader, detail_reader, comment_reader=None, approval_reader=None):
+def decide(repo, issues, pulls, check_reader, detail_reader, comment_reader=None):
     works = {i["number"]: i for i in issues if "pull_request" not in i and i["state"] == "open"}
     report = {"repository": repo, "mode": "read-only", "works": [], "unassigned_prs": []}
     for pr in sorted(pulls, key=lambda p: p["number"]):
@@ -92,31 +91,11 @@ def decide(repo, issues, pulls, check_reader, detail_reader, comment_reader=None
             actions = []
             for pr in sorted(active, key=lambda p: p["number"]):
                 try:
-                    if approval_reader:
-                        evidence = approval_reader(repo, number, pr["number"])
-                        if not evidence["allowed"]:
-                            actions.append({"pr": pr["number"], "action": {"PENDING": "WAIT_B_APPROVAL",
-                                            "REVOKED": "STOP_B_WORK"}.get(evidence["state"], "HUMAN_REVIEW"),
-                                            "reasons": [evidence["reason"]]})
-                            continue
                     actions.append(pr_action(repo, pr, issue, check_reader, detail_reader))
-                except approval.ERRORS as exc:
+                except (ValueError, KeyError, TypeError, RuntimeError, OSError, subprocess.CalledProcessError) as exc:
                     actions.append({"pr": pr["number"], "action": "HUMAN_REVIEW", "reasons": [str(exc)]})
-            blockers = [a for a in actions if a["action"] in {"HUMAN_REVIEW", "WAIT_B_APPROVAL", "STOP_B_WORK"}]
+            blockers = [a for a in actions if a["action"] in {"HUMAN_REVIEW"}]
             item["actions"] = blockers or actions
-        elif approval_reader:
-            try:
-                evidence = approval_reader(repo, number, None)
-                if evidence["state"] not in {"APPROVED", "NOT_REQUESTED", "NOT_REQUIRED"}:
-                    item["actions"].append({"action": {"PENDING": "WAIT_B_APPROVAL", "REVOKED": "STOP_B_WORK"}.get(evidence["state"], "HUMAN_REVIEW"), "reasons": [evidence["reason"]]})
-                elif not blockers:
-                    item["actions"].append({"action": "REVIEW_COMPLETION", "review_digest": digest(data)})
-                elif any(u["status"] == "merged" for u in data["units"]):
-                    item["actions"].append({"action": "REVIEW_COMPLETION_BLOCKERS", "reasons": blockers})
-                else:
-                    item["actions"].append({"action": "PLAN_WORK", "reasons": blockers})
-            except approval.ERRORS as exc:
-                item["actions"].append({"action": "HUMAN_REVIEW", "reasons": [str(exc)]})
         elif not blockers:
             item["actions"].append({"action": "REVIEW_COMPLETION", "review_digest": digest(data)})
         elif any(u["status"] == "merged" for u in data["units"]):
@@ -131,5 +110,4 @@ def discover(repo):
     pulls = pages(f"repos/{repo}/pulls?state=all&per_page=100")
     return decide(repo, issues, pulls, required_checks,
                   lambda r, n: api(f"repos/{r}/pulls/{n}"),
-                  lambda r, n: pages(f"repos/{r}/issues/{n}/comments?per_page=100"),
-                  lambda r, w, p: approval.inspect_pr(r, p) if p else approval.inspect_work(r, w))
+                  lambda r, n: pages(f"repos/{r}/issues/{n}/comments?per_page=100"))

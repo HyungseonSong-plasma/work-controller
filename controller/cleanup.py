@@ -9,7 +9,8 @@ import time
 from urllib.parse import quote, urlencode
 
 from controller import operation, review
-from validation import authority, completion, issue, pr
+from validation import completion, issue, pr
+from validation.model import repository_owner
 from validation.model import REPO, SHA, api, digest
 
 WORKFLOW = ".github/workflows/post-work-cleanup.yml"
@@ -191,7 +192,7 @@ def context(repo, kind, approved, comment_mode=False):
     if event.get("repository", {}).get("id") != repo_id:
         raise ValueError("Event repository mismatch")
     name = os.environ.get("GITHUB_EVENT_NAME")
-    owner = authority.read_policy(repo, sha)["owner"].casefold()
+    owner = repository_owner(repo)
     since = os.environ.get("POST_WORK_CLEANUP_SINCE", "")
     cutoff = timestamp(since) if since else None
     if name == "workflow_dispatch":

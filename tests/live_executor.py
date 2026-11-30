@@ -4,7 +4,6 @@ import json
 import os
 import subprocess
 
-from validation import authority
 from validation.model import api, pages
 
 
@@ -44,26 +43,24 @@ def live_ci():
     path = f"executor-ci-fixture-{run_id}.txt"
     text = f"Disposable Executor integration fixture {run_id}. Do not merge.\n"
     base = api(f"{root}/branches/main")["commit"]["sha"]
-    policy = authority.read_policy(repo, base)
-    require(authority.classify(policy, [path])["grade"] == "C", "Fixture path is not C-grade")
     issue = api(f"{root}/issues", "-X", "POST", "-f", f"title=[TEST] Executor CI {run_id}",
-                "-f", "body=### Work type\n\nImplementation\n\n### Objective\n\nVerify the real Executor publication path.\n\n### Scope\n\n#### Constraints\n\n- C-grade fixture only; do not merge.\n\n#### Actions\n\n- Create and verify disposable fixture " + path + ".\n\n### Acceptance criteria\n\nVerify dry-run, publication and cleanup without merging.")
+                "-f", "body=### Work type\n\nImplementation\n\n### Objective\n\nVerify the real Executor publication path.\n\n### Scope\n\n#### Constraints\n\n- disposable fixture only; do not merge.\n\n#### Actions\n\n- Create and verify disposable fixture " + path + ".\n\n### Acceptance criteria\n\nVerify dry-run, publication and cleanup without merging.")
     work = issue["number"]
     note(f"Fixture Work: #{work}")
     plan = {"title": f"[TEST] Executor CI {run_id} — do not merge",
-            "body": f"### Work\n\nRefs #{work}\n\n### Changes\n\nCreate one disposable C-grade text fixture; do not merge.\n\n### Verification\n\nVerify publication and cleanup in Executor live CI.",
+            "body": f"### Work\n\nRefs #{work}\n\n### Changes\n\nCreate one disposable text fixture; do not merge.\n\n### Verification\n\nVerify publication and cleanup in Executor live CI.",
             "files": [{"path": path, "content": text}]}
 
     try:
         dry = invoke(work, plan)
-        require(dry["state"] == "READY" and dry["grade"] == "C" and dry["executed"] is False,
-                "Dry-run did not return READY for C")
+        require(dry["state"] == "READY" and dry["executed"] is False,
+                "Dry-run did not return READY")
         digest = dry["plan_digest"]
         expected_branch = f"work/{work}-{digest[:16]}"
         require(not api(f"{root}/git/matching-refs/heads/{expected_branch}"), "Dry-run published a branch")
         require(not pages(f"{root}/pulls?state=all&head={repo.split('/')[0]}:{expected_branch}&per_page=100"),
                 "Dry-run published a PR")
-        note("PASS: C-only dry-run; no branch or PR was published.")
+        note("PASS: fixture-only dry-run; no branch or PR was published.")
         result = invoke(work, plan, "--execute", "--reviewed-plan", digest)
         require(result["state"] == "PUBLISHED" and result["executed"] is True,
                 "Expected a published Work Unit")
