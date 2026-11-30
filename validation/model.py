@@ -3,6 +3,12 @@ import hashlib
 import json
 import re
 import subprocess
+import os
+from urllib.error import HTTPError
+
+from work.libs.github import GitHubClient
+
+CLIENT = GitHubClient()
 
 SHA = re.compile(r"[0-9a-f]{40}")
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -25,8 +31,33 @@ def sections(body, heading=HEADING):
             for k, h in enumerate(matches)]
 
 
-def api(path, *args):
-    result = subprocess.run(["gh", "api", "--hostname", "github.com", path, *args],
+def api(path, *, method="GET", payload=None):
+    """Single JSON request through the installed provider; never retry or fall back."""
+    if (not isinstance(path, str) or not path.startswith("repos/")
+            or any(c in path for c in ("\r", "\n", "#", "\\"))):
+        raise ValueError("Expected a repository REST endpoint")
+    if method not in ("GET", "POST", "PUT", "PATCH"):
+        raise ValueError("Unsupported JSON request method")
+    if (method == "GET" and payload is not None
+            or method != "GET" and not isinstance(payload, dict)):
+        raise ValueError("Expected explicit JSON payload for mutations only")
+    if os.environ.get("GITHUB_API_URL") != "https://api.github.com" or not os.environ.get("GH_TOKEN"):
+        raise ValueError("Set GITHUB_API_URL=https://api.github.com and GH_TOKEN")
+    try:
+        result = CLIENT.request(method, path, payload)
+    except HTTPError as exc:
+        raise ValueError(f"GitHub REST {method} failed: HTTP {exc.code}") from None
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"GitHub REST {method} failed: {type(exc).__name__}") from None
+    if not isinstance(result, (dict, list)):
+        raise ValueError("Expected JSON object or array from GitHub")
+    return result
+
+
+def page_objects(path):
+    """Legacy complete pagination, until the provider exposes page metadata."""
+    result = subprocess.run(["gh", "api", "--hostname", "github.com", path,
+                             "--paginate", "--slurp"],
                             check=True, capture_output=True, text=True)
     return json.loads(result.stdout)
 
@@ -37,7 +68,7 @@ def digest(data):
 
 
 def pages(path):
-    return [item for page in api(path, "--paginate", "--slurp") for item in page]
+    return [item for page in page_objects(path) for item in page]
 
 
 def path_valid(path):

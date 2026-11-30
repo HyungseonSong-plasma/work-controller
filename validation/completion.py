@@ -90,13 +90,13 @@ def approved_close(repo, number, approved, evidence=None, close=False):
     if latest != current or blockers:
         raise ValueError("Work or Work Units changed during completion preflight")
     if close:
-        api(f"repos/{repo}/issues/{number}/comments", "-X", "POST", "-f",
-            "body=Work completion review\n\nSnapshot: " + approved + "\n\nEvidence: " + evidence.strip())
+        api(f"repos/{repo}/issues/{number}/comments", method="POST",
+            payload={"body": "Work completion review\n\nSnapshot: " + approved + "\n\nEvidence: " + evidence.strip()})
         latest, blockers = read_assessment(repo, number)
         if latest != current or blockers:
             raise ValueError("Work changed after recording evidence; review again")
-        result = api(f"repos/{repo}/issues/{number}", "-X", "PATCH", "-f", "state=closed",
-                     "-f", "state_reason=completed")
+        result = api(f"repos/{repo}/issues/{number}", method="PATCH",
+                     payload={"state": "closed", "state_reason": "completed"})
         if result.get("state") != "closed" or result.get("state_reason") != "completed":
             raise ValueError("GitHub did not report completed closure")
     return current
@@ -110,9 +110,9 @@ def guard_closed(repo, number):
     latest, blockers = read_assessment(repo, number)
     if latest["state"] != "closed" or latest["state_reason"] != "completed" or not blockers:
         return []
-    result = api(f"repos/{repo}/issues/{number}", "-X", "PATCH", "-f", "state=open")
+    result = api(f"repos/{repo}/issues/{number}", method="PATCH", payload={"state": "open"})
     if result.get("state") != "open":
         raise ValueError("GitHub did not reopen the invalid completion")
-    api(f"repos/{repo}/issues/{number}/comments", "-X", "POST", "-f",
-        "body=Work completion contract failed; reopened.\n\n" + "\n".join("- " + b for b in blockers))
+    api(f"repos/{repo}/issues/{number}/comments", method="POST",
+        payload={"body": "Work completion contract failed; reopened.\n\n" + "\n".join("- " + b for b in blockers)})
     return blockers

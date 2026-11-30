@@ -11,7 +11,7 @@ from urllib.parse import quote, urlencode
 from controller import operation, review
 from validation import completion, issue, pr
 from validation.model import repository_owner
-from validation.model import REPO, SHA, api, digest
+from validation.model import REPO, SHA, api, digest, page_objects
 
 WORKFLOW = ".github/workflows/post-work-cleanup.yml"
 REVIEW = ".github/workflows/review-execute.yml"
@@ -86,7 +86,7 @@ def retry_read(reason, attempt):
 
 def listed(path, key):
     for attempt in range(1, 4):
-        pages = api(path, "--paginate", "--slurp")
+        pages = page_objects(path)
         if not isinstance(pages, list) or not pages or any(not isinstance(p, list) for p in pages):
             raise ValueError(f"Incomplete array pagination: {path}")
         try:
@@ -99,7 +99,7 @@ def listed(path, key):
 def counted(path, field):
     """Restart inconsistent counted GETs; never use partial or combined results."""
     for attempt in range(1, 4):
-        pages = api(path, "--paginate", "--slurp")
+        pages = page_objects(path)
         if not isinstance(pages, list) or not pages or any(
                 not isinstance(p, dict) or type(p.get("total_count")) is not int
                 or p["total_count"] < 0 or not isinstance(p.get(field), list)
