@@ -48,28 +48,20 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(run([], [result]), "REVIEW_COMPLETION")
         self.assertEqual(run([self.pr], [result]), "REVIEW_COMPLETION_BLOCKERS")
 
-    def test_approval_isolation(self):
+    def test_failure_isolation(self):
         other = dict(self.issue, number=3)
         other_pr = dict(self.pr, number=4, body=self.pr["body"].replace("#1", "#3"))
-        for state, expected in (("HUMAN_REVIEW","HUMAN_REVIEW"),("PENDING","WAIT_B_APPROVAL"),("REVOKED","STOP_B_WORK")):
-            report = decide(self.repo, [self.issue,other], [self.pr,other_pr],
-                            lambda r,n:self.checks, lambda r,n:self.pr if n==2 else other_pr,
-                            approval_reader=lambda r,w,p: {"allowed":w==3,"state":state,"reason":"test"})
-            self.assertEqual(report["works"][0]["actions"][0]["action"], expected)
-            self.assertEqual(report["works"][1]["actions"][0]["action"], "REVIEW_MERGE")
-        def broken(r,w,p):
-            if w==1:
-                raise RuntimeError("approval API unavailable")
-            return {"allowed":True}
-        report = decide(self.repo,[self.issue,other],[self.pr,other_pr],lambda r,n:self.checks,
-                        lambda r,n:self.pr if n==2 else other_pr,approval_reader=broken)
-        self.assertEqual(report["works"][0]["actions"][0]["action"],"HUMAN_REVIEW")
-        self.assertEqual(report["works"][1]["actions"][0]["action"],"REVIEW_MERGE")
+        def detail(repo, number):
+            if number == 2:
+                raise RuntimeError("unavailable")
+            return other_pr
+        result = decide(self.repo, [self.issue, other], [self.pr, other_pr], lambda r,n:self.checks, detail)
+        self.assertEqual(result["works"][0]["actions"][0]["action"], "HUMAN_REVIEW")
+        self.assertEqual(result["works"][1]["actions"][0]["action"], "REVIEW_MERGE")
 
-    def test_removed_approval_without_active_pr(self):
-        report = decide(self.repo,[self.issue],[],lambda r,n:self.checks,lambda r,n:self.pr,
-                        approval_reader=lambda r,w,p: {"state":"REVOKED","allowed":False,"reason":"label removed"})
-        self.assertEqual(report["works"][0]["actions"][0]["action"], "STOP_B_WORK")
-        report = decide(self.repo,[self.issue],[],lambda r,n:self.checks,lambda r,n:self.pr,
-                        approval_reader=lambda r,w,p: {"state":"NOT_REQUESTED","allowed":False,"reason":"none"})
-        self.assertEqual(report["works"][0]["actions"][0]["action"], "PLAN_WORK")
+
+    def test_work_without_active_pr(self):
+        result = decide(self.repo, [self.issue], [], lambda r,n:self.checks, lambda r,n:self.pr)
+        self.assertEqual(result["works"][0]["actions"][0]["action"], "PLAN_WORK")
+
+

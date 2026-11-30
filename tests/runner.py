@@ -7,7 +7,7 @@ import unittest
 
 from validation import issue, pr, merge
 from controller import cleanup, executor
-from .scenarios import approval as approval_scenarios, completion as completion_scenarios, merge as merge_scenarios
+from .scenarios import completion as completion_scenarios, merge as merge_scenarios
 from .scenarios import controller as controller_scenarios, executor as executor_scenarios, operation as operation_scenarios
 from .scenarios import cleanup as cleanup_scenarios
 from .model import TestClass
@@ -20,7 +20,6 @@ TARGETS = {
     "validation.issue": {"validate": issue.validate, "work_type": issue.work_type},
     "validation.pr": {"errors": pr.errors, "work_number": pr.work_number,
                       "work_errors": pr.work_errors},
-    "validation.approval": {"evaluate_state": approval_scenarios.evaluate_state},
     "validation.completion": {"assessment_blockers": completion_scenarios.assessment_blockers},
     "validation.merge": {"snapshot": merge.snapshot},
     "controller.decision_engine": {"first_action": controller_scenarios.first_action,
@@ -29,12 +28,11 @@ TARGETS = {
     "controller.executor": {"validate_plan": executor.validate_plan, "tree_entries": executor.tree_entries},
     "controller.operation": {"identity_case": operation_scenarios.identity_case},
 }
-FILES = {name: "validation." + name for name in ("issue", "pr", "approval", "completion", "merge")}
+FILES = {name: "validation." + name for name in ("issue", "pr", "completion", "merge")}
 FILES.update({"cleanup": "controller.cleanup", "controller": "controller.decision_engine", "executor": "controller.executor",
               "operation": "controller.operation"})
 SCENARIOS = {
     "cleanup": (cleanup_scenarios.CleanupTests, cleanup_scenarios.CleanupLifecycleTests),
-    "approval": (approval_scenarios.ApprovalTests,),
     "completion": (completion_scenarios.CompletionTests,),
     "merge": (merge_scenarios.MergeTests,),
     "controller": (controller_scenarios.ControllerTests,),
@@ -254,7 +252,7 @@ class WrapperTests(unittest.TestCase):
         import contextlib
         import io
         from app.cli import main
-        for name, minimum in (("approval", 17), ("completion", 16), ("merge", 9)):
+        for name, minimum in (("completion", 16), ("merge", 9)):
             with self.subTest(name=name):
                 suite = load_suite(name)
                 tests = list(suite)
@@ -270,9 +268,9 @@ class WrapperTests(unittest.TestCase):
 
     def test_empty_scenario_rejected(self):
         from unittest.mock import patch
-        with patch.dict(SCENARIOS, {"approval": (unittest.TestCase,)}):
+        with patch.dict(SCENARIOS, {"completion": (unittest.TestCase,)}):
             with self.assertRaises(ValueError):
-                load_suite("approval")
+                load_suite("completion")
 
     def test_hybrid_invalid_data_rejected(self):
         from unittest.mock import patch

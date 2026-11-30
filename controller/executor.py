@@ -3,9 +3,8 @@ import hashlib
 import json
 import subprocess
 
-from validation import approval, authority
 from validation.completion import declared_works
-from validation.model import api, pages, digest, REPO, SHA
+from validation.model import api, pages, digest, REPO, SHA, path_valid
 from validation.pr import work_number, work_errors
 
 
@@ -31,7 +30,7 @@ def validate_plan(plan, work):
         if not isinstance(f, dict) or set(f) != {"path", "content"}:
             raise ValueError("Every file requires path and content (null for deletion)")
         path, content = f["path"], f["content"]
-        if (not authority.path_valid(path) or any(ord(c) < 32 or ord(c) == 127 for c in path)
+        if (not path_valid(path) or any(ord(c) < 32 or ord(c) == 127 for c in path)
                 or any(p.casefold() == ".git" for p in path.split("/"))):
             raise ValueError("Invalid repository path")
         if content is not None:
@@ -92,29 +91,20 @@ def check_context(repo, work, plan):
     for p in pages(f"repos/{repo}/pulls?state=all&per_page=100"):
         if work in declared_works(p.get("body")) and (p["state"] == "open" or p.get("merged_at")):
             raise ValueError("v0.1 requires PLAN_WORK with no active or delivered Work Unit")
-    policy = authority.read_policy(repo, base)
-    classification = authority.classify(policy, paths)
-    grade = classification["grade"]
-    evidence = {"state": "NOT_REQUIRED", "allowed": True, "reason": "C-grade paths"}
-    if grade == "A":
-        evidence = {"state": "USER_ONLY", "allowed": False, "reason": "A-grade paths require owner-only change"}
-    elif grade == "B":
-        evidence = approval.read_state(repo, work, policy, approval.b_paths(classification))
     current = api(f"repos/{repo}/issues/{work}")
-    if any(current.get(k) != issue.get(k) for k in ("title", "body", "state", "updated_at")) or approval.labels(current) != approval.labels(issue):
+    if any(current.get(k) != issue.get(k) for k in ("title", "body", "state", "updated_at")):
         raise ValueError("Work changed during planning")
     snapshot = {"repository": repo.casefold(), "work": work, "base": base, "base_tree": tree,
-                "title": issue["title"], "body": issue["body"], "policy": policy,
-                "plan": plan, "classification": classification, "approval": evidence}
-    return {"work": work, "base": base, "base_tree": tree, "grade": grade,
-            "paths": classification["paths"], "approval": evidence, "allowed": evidence["allowed"],
+                "title": issue["title"], "body": issue["body"],
+                "plan": plan, "paths": paths}
+    return {"work": work, "base": base, "base_tree": tree, "paths": paths, "allowed": True,
             "plan_digest": digest(snapshot)}
 
 
 def prepare(repo, work, plan):
     context = check_context(repo, work, plan)
     # A Git tree is immutable: validate the payload once against the pinned base tree.
-    context["entries"] = tree_entries(plan, api(f"repos/{repo}/git/trees/{context['base_tree']}?recursive=1")) if context["allowed"] else []
+    context["entries"] = tree_entries(plan, api(f"repos/{repo}/git/trees/{context['base_tree']}?recursive=1"))
     return context
 
 
@@ -128,8 +118,8 @@ def run(repo, work, plan, execute=False, reviewed_digest=None):
     try:
         prepared = prepare(repo, work, plan)
         summary = public_summary(prepared)
-        if not prepared["allowed"] or not execute:
-            return dict(summary, state=prepared["approval"]["state"] if not prepared["allowed"] else "READY",
+        if not execute:
+            return dict(summary, state="READY",
                         executed=False)
         if not reviewed_digest or reviewed_digest != prepared["plan_digest"]:
             raise ValueError("Reviewed plan digest missing or stale")

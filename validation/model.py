@@ -38,3 +38,24 @@ def digest(data):
 
 def pages(path):
     return [item for page in api(path, "--paginate", "--slurp") for item in page]
+
+
+def path_valid(path):
+    if not isinstance(path, str) or not path or path.startswith("/") or "\\" in path or "\x00" in path:
+        return False
+    return all(p not in ("", ".", "..") for p in path.split("/"))
+
+
+def repository_owner(repo):
+    """Read the personal repository owner from live GitHub metadata."""
+    if not isinstance(repo, str) or not REPO.fullmatch(repo):
+        raise ValueError("Invalid repository")
+    meta = api(f"repos/{repo}")
+    owner = meta.get("owner") or {}
+    login = owner.get("login")
+    if (meta.get("full_name", "").casefold() != repo.casefold()
+            or not isinstance(login, str) or login.casefold() != repo.split("/")[0].casefold()
+            or type(owner.get("id")) is not int or owner["id"] < 1
+            or owner.get("type") != "User" or meta.get("default_branch") != "main"):
+        raise ValueError("Unexpected repository owner or default branch")
+    return login.casefold()

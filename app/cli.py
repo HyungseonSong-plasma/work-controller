@@ -6,7 +6,7 @@ import subprocess
 import sys
 import unittest
 
-from validation import issue, pr, merge, completion, authority, approval
+from validation import issue, pr, merge, completion
 from validation.model import REPO, SHA, api, digest
 from validation.merge import read_snapshot, verify
 from validation.completion import read_assessment, approved_close, guard_closed
@@ -42,7 +42,6 @@ def merge_command(argv):
     parser.add_argument("--pr", required=True, type=int)
     parser.add_argument("--approved-snapshot", help="Digest of metadata and code revision reviewed for scope and evidence")
     parser.add_argument("--expected-head")
-    parser.add_argument("--approved-change", help="B-grade scope digest, only after explicit user approval")
     parser.add_argument("--merge", action="store_true", help="Explicitly request a squash merge after verification")
     args = parser.parse_args(argv)
     if not REPO.fullmatch(args.repo) or args.pr < 1:
@@ -57,10 +56,10 @@ def merge_command(argv):
         parser.error("Verification requires --expected-head")
     if args.merge:
         print(json.dumps(merge.merge_approved(args.repo, args.pr, args.approved_snapshot,
-                                             args.expected_head, args.approved_change)))
+                                             args.expected_head)))
     else:
         data = merge.verify_full(args.repo, args.pr, args.approved_snapshot,
-                                 args.expected_head, args.approved_change)
+                                 args.expected_head)
         print("Merge preflight passed for reviewed snapshot " + digest(data))
 
 
@@ -105,67 +104,6 @@ def controller_command(argv):
         parser.error("Expected owner/repo")
     print(json.dumps(discover(args.repo), indent=2, ensure_ascii=False))
 
-
-
-def authority_command(argv):
-    parser = argparse.ArgumentParser(prog="authority")
-    parser.add_argument("--repo", required=True)
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--pr", type=int)
-    mode.add_argument("--path", nargs="+")
-    parser.add_argument("--grade-a", action="store_true", help="Check A protection only; B approval is separate")
-    parser.add_argument("--expected-head")
-    parser.add_argument("--expected-base")
-    parser.add_argument("--work", type=int, help="Work number for planned path assessment")
-    parser.add_argument("--approved-change", help="B-grade scope digest, only after explicit user approval")
-    args = parser.parse_args(argv)
-    if not REPO.fullmatch(args.repo) or (args.pr is not None and args.pr < 1):
-        parser.error("Expected owner/repo and positive PR number")
-    if args.path is not None and (args.work is None or args.work < 1 or args.approved_change):
-        parser.error("Path planning requires --work; approval is supplied only for PR checks")
-    if args.pr is not None and args.work is not None:
-        parser.error("PR inspection derives the Work from its body")
-    if args.grade_a and (args.pr is None or args.approved_change or not args.expected_head or not args.expected_base):
-        parser.error("Grade-A check requires PR, expected head and base, and no approval override")
-    if not args.grade_a and (args.expected_head or args.expected_base):
-        parser.error("Expected revisions are only used by grade-a")
-    result = (authority.inspect_pr(args.repo, args.pr, expected_head=args.expected_head, expected_base=args.expected_base, approved_change=args.approved_change, grade_a_only=args.grade_a) if args.pr is not None
-              else authority.plan_paths(args.repo, args.work, args.path))
-    print(json.dumps(result, indent=2, ensure_ascii=False))
-    return int(not result["allowed"]) if args.pr is not None else 0
-
-
-def approval_command(argv):
-    parser = argparse.ArgumentParser(prog="approval")
-    parser.add_argument("--repo", required=True)
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--pr", type=int)
-    mode.add_argument("--work", type=int)
-    mode.add_argument("--refresh-work", type=int)
-    parser.add_argument("--path", nargs="+")
-    parser.add_argument("--request", action="store_true")
-    parser.add_argument("--expected-head")
-    parser.add_argument("--expected-base")
-    parser.add_argument("--target-url")
-    args = parser.parse_args(argv)
-    if not REPO.fullmatch(args.repo):
-        parser.error("Expected owner/repo")
-    if args.refresh_work is not None:
-        if args.refresh_work < 1 or not args.expected_base or not SHA.fullmatch(args.expected_base) or not args.target_url or args.expected_head or args.path or args.request:
-            parser.error("Refresh requires Work, trusted base SHA and target URL")
-        output = approval.refresh_work(args.repo, args.refresh_work, args.expected_base, args.target_url)
-        print(json.dumps(output, indent=2, ensure_ascii=False))
-        return int(any(x.get("publish_error") for x in output))
-    if args.work is not None:
-        if args.work < 1 or args.expected_head or args.expected_base or args.target_url or (args.request and not args.path):
-            parser.error("Work inspection or --request with --path")
-        result = approval.request(args.repo, args.work, args.path) if args.request else approval.inspect_work(args.repo, args.work, args.path)
-    else:
-        if args.pr < 1 or args.path or args.request or args.target_url or bool(args.expected_head) != bool(args.expected_base):
-            parser.error("PR validation requires --pr and optionally both expected revisions")
-        result = approval.inspect_pr(args.repo, args.pr, args.expected_head, args.expected_base)
-    print(json.dumps(result, indent=2, ensure_ascii=False))
-    return int(not result["allowed"]) if args.pr is not None else 0
 
 
 def executor_command(argv):
@@ -264,9 +202,9 @@ def cleanup_command(argv):
     print(json.dumps(result, indent=2, ensure_ascii=False))
 
 
-COMMANDS = {"cleanup": cleanup_command, "review": review_command, "operation": operation_command, "executor-live-ci": executor_live_ci_command, "executor": executor_command, "approval": approval_command, "authority": authority_command, "issue": issue_command, "pr": pr_command, "merge": merge_command,
+COMMANDS = {"cleanup": cleanup_command, "review": review_command, "operation": operation_command, "executor-live-ci": executor_live_ci_command, "executor": executor_command, "issue": issue_command, "pr": pr_command, "merge": merge_command,
             "completion": completion_command, "controller": controller_command}
-MODULES = {"cleanup": cleanup, "operation": operation, "executor": executor, "approval": approval, "authority": authority, "issue": issue, "pr": pr, "merge": merge, "completion": completion,
+MODULES = {"cleanup": cleanup, "operation": operation, "executor": executor, "issue": issue, "pr": pr, "merge": merge, "completion": completion,
            "controller": decision_engine}
 
 

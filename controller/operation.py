@@ -4,10 +4,11 @@ import os
 import subprocess
 
 from controller import decision_engine, executor
-from validation import authority, issue as issue_contract
+from validation import issue as issue_contract
+from validation.model import repository_owner
 from validation.model import REPO, SHA, api
 
-WAIT = {"WAIT_CI", "WAIT_MERGE_GATE", "WAIT_B_APPROVAL", "REFRESH_STATE"}
+WAIT = {"WAIT_CI", "WAIT_MERGE_GATE", "REFRESH_STATE"}
 ACTION = {"PLAN_WORK", "PERFORM_READ_ONLY", "CONTINUE_DRAFT", "FIX_CI", "UPDATE_BRANCH"}
 ERRORS = (ValueError, KeyError, TypeError, RuntimeError, OSError, subprocess.CalledProcessError)
 
@@ -80,10 +81,10 @@ def request_identity(repo, event, sha, actor, run_id, attempt, command=COMMAND):
     root = f"repos/{repo}"
     if api(f"{root}/branches/main")["commit"]["sha"] != sha:
         raise ValueError("Checkout is no longer current main")
-    owner = authority.read_policy(repo, sha)["owner"].casefold()
+    owner = repository_owner(repo)
     if any(login.casefold() != owner for login in
            (actor, event["sender"]["login"], original["user"]["login"])):
-        raise ValueError("Only the policy owner may request a run")
+        raise ValueError("Only the repository owner may request a run")
     current_issue = api(f"{root}/issues/{work}")
     if (current_issue["number"] != work or current_issue["state"] != "open"
             or "pull_request" in current_issue or not issue_contract.validate(current_issue["body"])):
