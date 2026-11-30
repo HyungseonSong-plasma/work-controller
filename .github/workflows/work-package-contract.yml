@@ -1,0 +1,40 @@
+name: Installed work package contract
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+    paths:
+      - pyproject.toml
+      - .github/workflows/work-package-contract.yml
+      - tests/work_package_contract.py
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install consumer and pinned provider in isolation
+        shell: bash
+        env:
+          PIP_DISABLE_PIP_VERSION_CHECK: "1"
+          PIP_NO_INPUT: "1"
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          python3 --version
+          python3 -m venv "$RUNNER_TEMP/work-package-venv"
+          "$RUNNER_TEMP/work-package-venv/bin/python" -m pip install .
+          "$RUNNER_TEMP/work-package-venv/bin/python" -m pip check
+      - name: Verify installed imports and read-only API behavior
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/work-package-venv/bin/python" -I "$GITHUB_WORKSPACE/tests/work_package_contract.py"
