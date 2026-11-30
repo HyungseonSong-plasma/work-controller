@@ -53,6 +53,8 @@ The Work relationship is checked on PR events, not automatically on Issue change
 
 ## Merge contract
 
+Install the pinned dependency from the trusted checkout with `python3 -m pip install .` in an isolated virtual environment. REST calls require the existing scoped `GH_TOKEN` and `GITHUB_API_URL=https://api.github.com`; no CLI authentication fallback is attempted. Actions use the local install action before invoking the CLI. Complete pagination, PR checks and deletion still use GitHub CLI; Git and artifact transport remain unchanged.
+
 Run from a trusted, up-to-date main checkout with authenticated GitHub CLI (never run the preflight from a candidate branch).
 
 ```sh

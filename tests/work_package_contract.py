@@ -105,5 +105,71 @@ class InstalledPackageContract(unittest.TestCase):
                           [dict(run, run_attempt=2)]}, key)
 
 
+class ConsumerTransportContract(unittest.TestCase):
+    def test_json_request_binding(self):
+        from validation import model
+        env = {"GITHUB_API_URL": "https://api.github.com", "GH_TOKEN": "fixture"}
+        calls = []
+
+        def send(request, timeout):
+            calls.append((request, timeout))
+            return io.BytesIO(b'{"id": 17}')
+
+        with patch.dict(os.environ, env, clear=True), patch.object(model, "CLIENT", GitHubClient(send=send)), patch.object(model.subprocess, "run") as cli:
+            for method, payload in (("GET", None), ("POST", {"body": "x\n=y"}),
+                                    ("PUT", {"sha": "a"*40, "merge_method": "squash"}),
+                                    ("PATCH", {"state": "closed", "state_reason": "completed"})):
+                self.assertEqual(model.api("repos/example/test", method=method, payload=payload), {"id":17})
+                request, timeout = calls[-1]
+                self.assertEqual(request.get_method(), method)
+                self.assertEqual(request.full_url, "https://api.github.com/repos/example/test")
+                self.assertEqual(json.loads(request.data) if request.data is not None else None, payload)
+                self.assertEqual(timeout, 30)
+            self.assertEqual(len(calls), 4)
+            cli.assert_not_called()
+
+    def test_transport_errors_no_retry(self):
+        from validation import model
+        from urllib.error import HTTPError, URLError
+        env = {"GITHUB_API_URL": "https://api.github.com", "GH_TOKEN": "fixture"}
+        for error, message in ((HTTPError("https://api.github.com",403,"denied",None,None),"HTTP 403"),
+                               (HTTPError("https://api.github.com",404,"missing",None,None),"HTTP 404"),
+                               (URLError("offline"),"URLError"),
+                               (json.JSONDecodeError("bad","",0),"JSONDecodeError")):
+            with self.subTest(message=message), patch.dict(os.environ, env, clear=True), patch.object(model.CLIENT,"request",side_effect=error) as call, patch.object(model.subprocess,"run") as cli:
+                with self.assertRaisesRegex(ValueError,message):
+                    model.api("repos/example/test",method="POST",payload={"body":"fixture"})
+                call.assert_called_once()
+                cli.assert_not_called()
+        with patch.dict(os.environ, env, clear=True), patch.object(model.CLIENT,"request",return_value=None) as call:
+            with self.assertRaisesRegex(ValueError,"Expected JSON"):
+                model.api("repos/example/test")
+            call.assert_called_once()
+
+    def test_invalid_request_stops_before_transport(self):
+        from validation import model
+        env = {"GITHUB_API_URL": "https://api.github.com", "GH_TOKEN": "fixture"}
+        with patch.dict(os.environ, env, clear=True), patch.object(model.CLIENT,"request") as call:
+            for path, method, payload in (("https://example.test","GET",None),
+                                          ("repos/example/test","DELETE",None),
+                                          ("repos/example/test","GET",{}),
+                                          ("repos/example/test","POST",None)):
+                with self.assertRaises(ValueError):
+                    model.api(path,method=method,payload=payload)
+            call.assert_not_called()
+        with patch.dict(os.environ, {}, clear=True), patch.object(model.CLIENT,"request") as call:
+            with self.assertRaisesRegex(ValueError,"GH_TOKEN"):
+                model.api("repos/example/test")
+            call.assert_not_called()
+
+    def test_unmigrated_pagination_is_explicit(self):
+        from validation import model
+        import subprocess
+        with patch.object(model.subprocess,"run",return_value=subprocess.CompletedProcess([],0,'[[{"id":1}],[{"id":2}]]')) as cli, patch.object(model.CLIENT,"request") as request:
+            self.assertEqual(model.pages("repos/example/test/issues"),[{"id":1},{"id":2}])
+            cli.assert_called_once_with(["gh","api","--hostname","github.com","repos/example/test/issues","--paginate","--slurp"],check=True,capture_output=True,text=True)
+            request.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -32,6 +32,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: ./.github/actions/install-work
       - name: Run read-only Controller operation
         env:
           GH_TOKEN: ${{ github.token }}

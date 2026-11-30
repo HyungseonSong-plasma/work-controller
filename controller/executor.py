@@ -1,6 +1,5 @@
 """Bounded Work Unit publisher. No shell tasks, force pushes, merge or completion."""
 import hashlib
-import json
 import subprocess
 
 from validation.completion import declared_works
@@ -9,10 +8,8 @@ from validation.pr import work_number, work_errors
 
 
 def write_json(endpoint, payload):
-    completed = subprocess.run(["gh", "api", "--hostname", "github.com", endpoint,
-                                "-X", "POST", "--input", "-"],
-                               input=json.dumps(payload), text=True, capture_output=True, check=True)
-    return json.loads(completed.stdout)
+    return api(endpoint, method="POST", payload=payload)
+
 
 
 def validate_plan(plan, work):

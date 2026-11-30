@@ -43,8 +43,8 @@ def live_ci():
     path = f"executor-ci-fixture-{run_id}.txt"
     text = f"Disposable Executor integration fixture {run_id}. Do not merge.\n"
     base = api(f"{root}/branches/main")["commit"]["sha"]
-    issue = api(f"{root}/issues", "-X", "POST", "-f", f"title=[TEST] Executor CI {run_id}",
-                "-f", "body=### Work type\n\nImplementation\n\n### Objective\n\nVerify the real Executor publication path.\n\n### Scope\n\n#### Constraints\n\n- disposable fixture only; do not merge.\n\n#### Actions\n\n- Create and verify disposable fixture " + path + ".\n\n### Acceptance criteria\n\nVerify dry-run, publication and cleanup without merging.")
+    issue = api(f"{root}/issues", method="POST", payload={"title": f"[TEST] Executor CI {run_id}",
+                "body": "### Work type\n\nImplementation\n\n### Objective\n\nVerify the real Executor publication path.\n\n### Scope\n\n#### Constraints\n\n- disposable fixture only; do not merge.\n\n#### Actions\n\n- Create and verify disposable fixture " + path + ".\n\n### Acceptance criteria\n\nVerify dry-run, publication and cleanup without merging."})
     work = issue["number"]
     note(f"Fixture Work: #{work}")
     plan = {"title": f"[TEST] Executor CI {run_id} — do not merge",
@@ -82,7 +82,7 @@ def live_ci():
                 "Published bytes differ from plan")
         note("PASS: actual branch, commit, canonical PR, exact changed path and file contents verified.")
 
-        closed = api(f"{root}/pulls/{number}", "-X", "PATCH", "-f", "state=closed")
+        closed = api(f"{root}/pulls/{number}", method="PATCH", payload={"state": "closed"})
         require(closed["state"] == "closed" and closed["merged"] is False,
                 "Fixture PR was not closed unmerged")
         current = api(f"{root}/git/ref/heads/{branch}")
@@ -90,8 +90,8 @@ def live_ci():
         subprocess.run(["gh", "api", "--hostname", "github.com",
                         f"{root}/git/refs/heads/{branch}", "-X", "DELETE"], check=True)
         require(not api(f"{root}/git/matching-refs/heads/{branch}"), "Fixture branch still exists")
-        closed_work = api(f"{root}/issues/{work}", "-X", "PATCH", "-f", "state=closed",
-                          "-f", "state_reason=not_planned")
+        closed_work = api(f"{root}/issues/{work}", method="PATCH",
+                          payload={"state": "closed", "state_reason": "not_planned"})
         require(closed_work["state"] == "closed", "Fixture Work still open")
         note("PASS: fixture PR closed unmerged, branch removed, fixture Work closed as not planned.")
     except Exception:

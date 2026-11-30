@@ -51,6 +51,9 @@ class CompletionTests(unittest.TestCase):
         with patch.object(completion, "read_assessment", return_value=(data, blockers)), patch.object(completion, "api", side_effect=[{"state": "open"}, {}]) as call:
             self.assertTrue(guard_closed(self.repo, 3))
             self.assertEqual(call.call_count, 2)
+            self.assertEqual(call.call_args_list[0].kwargs, {"method": "PATCH", "payload": {"state": "open"}})
+            self.assertEqual(call.call_args_list[1].kwargs["method"], "POST")
+            self.assertIn("Work completion contract failed; reopened.", call.call_args_list[1].kwargs["payload"]["body"])
         with patch.object(completion, "read_assessment", return_value=(dict(data, state_reason="not_planned"), blockers)), patch.object(completion, "api") as call:
             self.assertEqual(guard_closed(self.repo, 3), [])
             call.assert_not_called()

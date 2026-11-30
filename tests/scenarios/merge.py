@@ -54,7 +54,8 @@ class MergeTests(unittest.TestCase):
             self.assertEqual(merge.verify_full(*args, expected_work=3), data)
             write.assert_not_called()
             self.assertEqual(merge.merge_approved(*args), {"merged":True})
-            write.assert_called_once()
+            write.assert_called_once_with(f"repos/{self.repo}/pulls/4/merge", method="PUT",
+                                          payload={"sha": data["head"], "merge_method": "squash"})
             write.reset_mock()
             with self.assertRaises(ValueError):
                 merge.merge_approved(*args, expected_work=99)

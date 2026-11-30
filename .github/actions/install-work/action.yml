@@ -1,0 +1,19 @@
+name: Install pinned work dependency
+description: Install the checked-out consumer and its pinned public provider
+runs:
+  using: composite
+  steps:
+    - name: Install in isolated environment
+      shell: bash
+      env:
+        GH_TOKEN: ""
+        GITHUB_TOKEN: ""
+        PIP_DISABLE_PIP_VERSION_CHECK: "1"
+        PIP_NO_INPUT: "1"
+        GIT_TERMINAL_PROMPT: "0"
+      run: |
+        set -euo pipefail
+        python3 -m venv "$RUNNER_TEMP/work-runtime-venv"
+        "$RUNNER_TEMP/work-runtime-venv/bin/python" -m pip install .
+        "$RUNNER_TEMP/work-runtime-venv/bin/python" -m pip check
+        echo "$RUNNER_TEMP/work-runtime-venv/bin" >> "$GITHUB_PATH"

@@ -57,6 +57,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: ./.github/actions/install-work
       - name: Run trusted CLI
         env:
           GH_TOKEN: ${{ github.token }}
@@ -86,6 +87,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: ./.github/actions/install-work
       - name: Run trusted CLI
         env:
           GH_TOKEN: ${{ github.token }}

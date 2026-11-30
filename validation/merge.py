@@ -62,8 +62,8 @@ def verify_full(repo, number, approved, expected_head, expected_work=None):
 
 def merge_approved(repo, number, approved, expected_head, expected_work=None):
     data = verify_full(repo, number, approved, expected_head, expected_work)
-    result = api(f"repos/{repo}/pulls/{number}/merge", "-X", "PUT",
-                 "-f", f"sha={data['head']}", "-f", "merge_method=squash")
+    result = api(f"repos/{repo}/pulls/{number}/merge", method="PUT",
+                 payload={"sha": data["head"], "merge_method": "squash"})
     if result.get("merged") is not True:
         raise ValueError("GitHub rejected merge")
     return result
