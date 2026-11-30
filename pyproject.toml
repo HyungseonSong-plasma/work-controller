@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools==82.0.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "work-controller"
+version = "0.1.0.dev0"
+description = "Controller orchestration using the installed work-framework package."
+requires-python = ">=3.11"
+dependencies = [
+    "work-framework @ git+https://github.com/HyungseonSong-plasma/work.git@699cca4cbb30e5196539a97d13a687b00e315827",
+]
+
+[tool.setuptools]
+packages = ["app", "controller", "validation"]
+include-package-data = false
